@@ -1370,6 +1370,62 @@ function parseHttpsUrl(url, isTls = true) {
  * @param {string} url - SOCKS5 URL
  * @returns {Object|null} Clash 代理对象
  */
+
+function parseNaiveUrl(url) {
+    try {
+        const schemeEnd = url.indexOf('://');
+        const scheme = url.substring(0, schemeEnd).toLowerCase();
+        const protocol = scheme === 'naive+quic' ? 'quic' : scheme === 'naive+http' ? 'http' : 'https';
+        const body = url.substring(schemeEnd + 3);
+        const atIndex = body.lastIndexOf('@');
+        let userInfo = '';
+        let serverPart = body;
+        if (atIndex !== -1) {
+            userInfo = body.substring(0, atIndex);
+            serverPart = body.substring(atIndex + 1);
+        }
+        const queryIndex = serverPart.indexOf('?');
+        const hashIndex = serverPart.indexOf('#');
+        if (queryIndex !== -1) {
+            serverPart = serverPart.substring(0, queryIndex);
+        } else if (hashIndex !== -1) {
+            serverPart = serverPart.substring(0, hashIndex);
+        }
+        const { server, port } = parseHostPort(serverPart);
+        const params = parseQueryParams(url);
+        const name = extractName(url);
+        let username = '';
+        let password = '';
+        const colonIndex = userInfo.indexOf(':');
+        if (colonIndex !== -1) {
+            username = decodeURIComponent(userInfo.substring(0, colonIndex));
+            password = decodeURIComponent(userInfo.substring(colonIndex + 1));
+        } else if (userInfo) {
+            username = decodeURIComponent(userInfo);
+        }
+        const proxy = {
+            name: name || `Naive-${server}`,
+            type: 'naive',
+            server,
+            port: port || 443,
+            username,
+            password,
+            protocol,
+            udp: false,
+        };
+        const sni = params.get('sni') || params.get('peer');
+        if (sni) proxy.sni = sni;
+        if (params.get('extra-headers')) proxy['extra-headers'] = params.get('extra-headers');
+        if (params.get('udp') === 'true') proxy.udp = true;
+        if (params.get('udp-over-tcp') === 'true') proxy['udp-over-tcp'] = true;
+        return proxy;
+    } catch (e) {
+        console.error('parse Naive URL failed:', e);
+        return null;
+    }
+}
+
+
 function parseSocks5Url(url) {
     try {
         // socks5://username:password@server:port?tls=1#name
@@ -1596,6 +1652,8 @@ export function urlToClashProxy(url) {
         return parseSnellUrl(url);
     } else if (lowerUrl.startsWith('wireguard://')) {
         return parseWireguardUrl(url);
+    } else if (lowerUrl.startsWith('naive+https://') || lowerUrl.startsWith('naive+http://') || lowerUrl.startsWith('naive+quic://') || lowerUrl.startsWith('naive://')) {
+        return parseNaiveUrl(url);
     } else if (lowerUrl.startsWith('anytls://')) {
         return parseAnytlsUrl(url);
     } else if (lowerUrl.startsWith('https://')) {
